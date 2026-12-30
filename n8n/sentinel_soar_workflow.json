@@ -1,0 +1,103 @@
+{
+  "name": "Honeytoken Sentinel SOAR Auto-Containment",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "honeytoken-sentinel",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Sentinel Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.body.soar.auto_contain }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-auto-contain",
+      "name": "Auto-Contain Required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.FIREWALL_BLOCK_API_URL || 'http://firewall-api:9000/block' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ip: $json.body.attacker.ip, reason: 'honeytoken_triggered', event_id: $json.body.event_id, ttl_seconds: 3600 }) }}"
+      },
+      "id": "block-ip",
+      "name": "Block Attacker IP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SOC_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: `[SOAR] ${$json.body.severity.toUpperCase()} honeytoken '${$json.body.token_name}' hit by ${$json.body.attacker.ip} (${$json.body.attacker.actor_classification})` }) }}"
+      },
+      "id": "notify-soc",
+      "name": "Notify SOC Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 400]
+    }
+  ],
+  "connections": {
+    "Sentinel Webhook": {
+      "main": [
+        [
+          {
+            "node": "Auto-Contain Required?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto-Contain Required?": {
+      "main": [
+        [
+          {
+            "node": "Block Attacker IP",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify SOC Channel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify SOC Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
